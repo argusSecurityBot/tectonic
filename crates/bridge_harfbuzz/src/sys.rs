@@ -305,7 +305,14 @@ extern "C" {
         font_data: *mut (),
         destroy: Option<hb_destroy_func_t>,
     );
+    #[cfg(not(test))]
     pub fn hb_font_set_scale(font: *mut hb_font_t, x_scale: libc::c_int, y_scale: libc::c_int);
+    #[cfg(test)]
+    pub(super) fn hb_font_get_scale(
+        font: *mut hb_font_t,
+        x_scale: *mut libc::c_int,
+        y_scale: *mut libc::c_int,
+    );
     pub fn hb_font_set_ppem(font: *mut hb_font_t, x_ppem: libc::c_uint, y_ppem: libc::c_uint);
     pub fn hb_font_destroy(font: *mut hb_font_t);
     pub fn hb_font_get_face(font: *mut hb_font_t) -> *mut hb_face_t;
@@ -439,4 +446,17 @@ extern "C" {
     pub fn hb_font_funcs_destroy(ffuncs: *mut hb_font_funcs_t);
     pub fn hb_font_funcs_reference(ffuncs: *mut hb_font_funcs_t) -> *mut hb_font_funcs_t;
     pub fn hb_font_funcs_make_immutable(ffuncs: *mut hb_font_funcs_t);
+}
+
+// Catch a regression in Rust before passing an unsupported scale to older HarfBuzz.
+#[cfg(test)]
+pub(super) unsafe fn hb_font_set_scale(font: *mut hb_font_t, x: libc::c_int, y: libc::c_int) {
+    extern "C" {
+        #[link_name = "hb_font_set_scale"]
+        fn set_scale(font: *mut hb_font_t, x: libc::c_int, y: libc::c_int);
+    }
+    assert_ne!(x, libc::c_int::MIN, "horizontal scale passed to HarfBuzz");
+    assert_ne!(y, libc::c_int::MIN, "vertical scale passed to HarfBuzz");
+    // SAFETY: the caller provides a valid font and both scales are in range.
+    unsafe { set_scale(font, x, y) };
 }
