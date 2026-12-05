@@ -520,7 +520,10 @@ impl FontMut<'_> {
         self.0.as_ptr()
     }
 
-    /// Set the horizontal and vertical scale of this font
+    /// Set the horizontal and vertical scale of this font.
+    ///
+    /// For compatibility with older HarfBuzz releases, each axis clamps
+    /// [`i32::MIN`] to `i32::MIN + 1` on all builds.
     pub fn set_scale(&mut self, x: i32, y: i32) {
         // SAFETY: Internal pointer guaranteed valid
         unsafe {
@@ -781,6 +784,28 @@ mod tests {
 
             assert_eq!(font.as_ref().ptem(), 0.0);
             assert_eq!(font.as_ref().face().0, face.0);
+        }
+    }
+
+    #[test]
+    fn test_font_scale() {
+        for (_, face) in test_faces() {
+            let mut font = Font::new(face.as_ref());
+            for ((x, y), expected) in [
+                ((i32::MIN, 1200), (i32::MIN + 1, 1200)),
+                ((-600, i32::MIN), (-600, i32::MIN + 1)),
+                ((i32::MIN, i32::MIN), (i32::MIN + 1, i32::MIN + 1)),
+                ((i32::MIN + 1, i32::MAX), (i32::MIN + 1, i32::MAX)),
+                ((0, -2048), (0, -2048)),
+            ] {
+                font.as_mut().set_scale(x, y);
+                let (mut stored_x, mut stored_y) = (0, 0);
+                // SAFETY: the font is live and the output pointers are valid.
+                unsafe {
+                    sys::hb_font_get_scale(font.as_ref().as_ptr(), &mut stored_x, &mut stored_y)
+                };
+                assert_eq!((stored_x, stored_y), expected, "requested ({x}, {y})");
+            }
         }
     }
 
